@@ -4,12 +4,39 @@
 from __future__ import annotations
 
 import json
+import os
+import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 FEED = ROOT / "public" / "legal-content-gaps.json"
 INTENTS = ROOT / "data" / "legal-search-intents.json"
 TOPICS = ROOT / "data" / "legal-topic-entities.json"
+
+
+FRONT_MATTER_INTENT = re.compile(
+    r"""(?m)^intent_id[ \t]*[:=][ \t]*(?:"([^"\r\n]+)"|'([^'\r\n]+)'|([^\s]+))[ \t]*(?:#[^\r\n]*)?$"""
+)
+
+
+def source_intent_paths() -> dict[str, list[str]]:
+    """Find explicit claims in both published articles and drafts."""
+    claims: dict[str, list[str]] = {}
+    for post in sorted((ROOT / "content" / "posts").rglob("*.md")):
+        with post.open(encoding="utf-8-sig") as stream:
+            delimiter = stream.readline().strip()
+            if delimiter not in {"---", "+++"}:
+                continue
+            lines = []
+            for line in stream:
+                if line.strip() == delimiter:
+                    match = FRONT_MATTER_INTENT.search("".join(lines))
+                    if match:
+                        intent_id = next(value for value in match.groups() if value)
+                        claims.setdefault(intent_id, []).append(post.relative_to(ROOT).as_posix())
+                    break
+                lines.append(line)
+    return claims
 
 
 def load(path: Path):
@@ -44,7 +71,7 @@ def main() -> int:
         if area_id not in known_areas:
             failures.append(f"unknown practice area for {gap_id}: {area_id}")
         score = gap.get("priorityScore")
-        if not isinstance(score, int) or not 0 <= score <= 100:
+        if type(score) is not int or not 0 <= score <= 100:
             failures.append(f"invalid priority score for {gap_id}: {score}")
         if not gap.get("searchIntent") or not gap.get("recommendedTitle"):
             failures.append(f"missing intent/title for {gap_id}")
@@ -52,6 +79,9 @@ def main() -> int:
     stats = feed.get("stats", {})
     if stats.get("openGaps") != len(gaps):
         failures.append("stats.openGaps does not equal gaps length")
+    high = [gap for gap in gaps if type(gap.get("priorityScore")) is int and gap["priorityScore"] >= 80]
+    if stats.get("highPriorityGaps") != len(high):
+        failures.append("stats.highPriorityGaps does not equal eligible gap count")
     if len(gaps) > len(known_intents):
         failures.append("gap count exceeds configured intent count")
 
@@ -62,6 +92,25 @@ def main() -> int:
         return 1
 
     print(f"Content gap validation passed: {len(gaps)} gap(s), {len(known_intents)} configured intent(s).")
+    # Compact revision-bound fallback when the public feed is unreachable.
+    # Emit only after validation, preserving the generator's rank and tie order.
+    sha = os.environ.get("GITHUB_SHA", "")
+    if os.environ.get("GITHUB_ACTIONS") == "true" and re.fullmatch(r"[0-9a-f]{40}", sha):
+        claims = source_intent_paths()
+        print("EVERGREEN_GAP_SNAPSHOT " + json.dumps({
+            "version": 1,
+            "sourceSha": sha,
+            "minimumScore": 80,
+            "count": len(high),
+        }, separators=(",", ":")))
+        for rank, gap in enumerate(high, 1):
+            candidate = {key: gap[key] for key in (
+                "id", "searchIntent", "recommendedTitle", "parentTopic", "practiceArea", "priorityScore"
+            )}
+            print("EVERGREEN_GAP_CANDIDATE " + json.dumps({
+                "sourceSha": sha, "rank": rank, **candidate,
+                "existingSourcePaths": claims.get(gap["id"], []),
+            }, separators=(",", ":")))
     return 0
 
 
