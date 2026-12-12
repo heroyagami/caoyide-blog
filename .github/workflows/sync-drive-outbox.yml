@@ -1,0 +1,62 @@
+name: Sync Google Drive outbox to content
+
+on:
+  schedule:
+    # Beijing 05:00 and 05:30 (UTC 21:00 / 21:30 of the previous day)
+    - cron: "0 21 * * *"
+    - cron: "30 21 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-drive-outbox-main
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    env:
+      GDRIVE_SERVICE_ACCOUNT_JSON: ${{ secrets.GDRIVE_SERVICE_ACCOUNT_JSON }}
+      GDRIVE_OUTBOX_FOLDER_ID: ${{ vars.GDRIVE_OUTBOX_FOLDER_ID || '10YxEFUI2TmtchrwS7F5ge8o7ZtpvlN5r' }}
+      DRIVE_PENDING_FILE: ${{ runner.temp }}/drive-pending.json
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Google API client
+        run: pip install --quiet google-api-python-client google-auth
+
+      - name: Pull articles from Drive outbox
+        id: pull
+        run: python3 scripts/sync-drive-outbox.py
+
+      - name: Commit and push to main
+        id: commit
+        if: steps.pull.outputs.pending != '0'
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add content/daily content/posts content/hotspot-daily
+          if git diff --cached --quiet; then
+            echo "No content changes (files already in repo)."
+          else
+            git commit -m "content: sync articles from Google Drive outbox"
+            for i in 1 2 3; do
+              git pull --rebase origin main && git push origin HEAD:main && break
+              sleep 5
+              [ "$i" = 3 ] && exit 1
+            done
+          fi
+
+      - name: Archive processed files to Drive synced/
+        if: steps.pull.outputs.pending != '0' && steps.commit.outcome == 'success'
+        run: python3 scripts/sync-drive-outbox.py --archive
