@@ -40,8 +40,8 @@ RULES = [
      lambda m, n: f"content/daily/{m[1]}/{m[2]}/{m[1]}-{m[2]}-{m[3]}.md"),
     (re.compile(r"^posts__((\d{4})-(\d{2})-\d{2}-[A-Za-z0-9][A-Za-z0-9_\-]*)(?:\.md)?$"),
      lambda m, n: f"content/posts/{m[2]}/{m[3]}/{m[1]}.md"),
-    (re.compile(r"^hotspot__(\d{4})-(\d{2})-(\d{2})(?:\.md)?$"),
-     lambda m, n: f"content/hotspot-daily/{m[1]}/{m[2]}/{m[1]}-{m[2]}-{m[3]}.md"),
+    (re.compile(r"^hotspot__((\d{4})-(\d{2})-\d{2}(?:-[A-Za-z0-9][A-Za-z0-9_\-]*)?)(?:\.md)?$"),
+     lambda m, n: f"content/hotspot-daily/{m[2]}/{m[3]}/{m[1]}.md"),
 ]
 
 

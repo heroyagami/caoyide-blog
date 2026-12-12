@@ -20,7 +20,6 @@ jobs:
     env:
       GDRIVE_SERVICE_ACCOUNT_JSON: ${{ secrets.GDRIVE_SERVICE_ACCOUNT_JSON }}
       GDRIVE_OUTBOX_FOLDER_ID: ${{ vars.GDRIVE_OUTBOX_FOLDER_ID || '10YxEFUI2TmtchrwS7F5ge8o7ZtpvlN5r' }}
-      DRIVE_PENDING_FILE: ${{ runner.temp }}/drive-pending.json
     steps:
       - uses: actions/checkout@v4
         with:
